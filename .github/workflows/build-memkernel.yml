@@ -19,18 +19,10 @@ jobs:
       - name: Checkout MemKernel
         uses: actions/checkout@v4
 
-      - name: Install build dependencies
+      - name: Install build dependencies and Clang
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 dwarves zstd cpio
-
-      - name: Download AOSP Clang (r450784e)
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/clang"
-          curl -fSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android13-release/clang-r450784e.tar.gz" -o clang.tar.gz
-          tar -xzf clang.tar.gz -C "$GITHUB_WORKSPACE/clang"
-          rm -f clang.tar.gz
-          echo "$GITHUB_WORKSPACE/clang/bin" >> $GITHUB_PATH
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 dwarves zstd cpio clang lld llvm
 
       - name: Clone GKI Kernel Source (${{ github.event.inputs.gki_branch }})
         run: |
@@ -52,7 +44,7 @@ jobs:
           export LLVM=1
           export LLVM_IAS=1
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
-          ./scripts/config --file .config -d MODULE_SIG -d MODULE_SIG_ALL
+          ./scripts/config --file .config -d MODULE_SIG -d MODULE_SIG_ALL -d WERROR
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 modules_prepare -j$(nproc)
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 M="$GITHUB_WORKSPACE/kernel" CONFIG_MEMKERNEL=m modules -j$(nproc)
