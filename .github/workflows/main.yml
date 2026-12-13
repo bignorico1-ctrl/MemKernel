@@ -1,0 +1,63 @@
+name: Build MemKernel LKM (GKI android13-5.15)
+
+on:
+  workflow_dispatch:
+    inputs:
+      gki_branch:
+        description: 'GKI Kernel Branch'
+        required: true
+        default: 'android13-5.15'
+      driver_name:
+        description: 'Device & Module Name (e.g. phmeop)'
+        required: true
+        default: 'phmeop'
+
+jobs:
+  build-ko:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout MemKernel
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies and Clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 dwarves zstd cpio clang lld llvm
+
+      - name: Clone GKI Kernel Source (${{ github.event.inputs.gki_branch }})
+        run: |
+          git clone --depth=1 -b "${{ github.event.inputs.gki_branch }}" https://android.googlesource.com/kernel/common "$GITHUB_WORKSPACE/kernel_common"
+
+      - name: Configure and Fix MemKernel Sources
+        run: |
+          NAME="${{ github.event.inputs.driver_name }}"
+          sed -i "s/#define DEVICE_NAME \".*\"/#define DEVICE_NAME \"$NAME\"/" kernel/entry.c
+          sed -i 's/return false;/return 0;/g' kernel/process.c
+          sed -i "s/memkernel.o/${NAME}_memk.o/" kernel/Makefile
+          sed -i "s/memkernel-y/${NAME}_memk-y/" kernel/Makefile
+
+      - name: Prepare Kernel Config and Build .ko
+        working-directory: ${{ github.workspace }}/kernel_common
+        run: |
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export LLVM=1
+          export LLVM_IAS=1
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
+          ./scripts/config --file .config -d MODULE_SIG -d MODULE_SIG_ALL -d WERROR
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 modules_prepare -j$(nproc)
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 M="$GITHUB_WORKSPACE/kernel" CONFIG_MEMKERNEL=m modules -j$(nproc)
+
+      - name: Collect Output
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp kernel/*.ko "$GITHUB_WORKSPACE/out/"
+          ls -lh "$GITHUB_WORKSPACE/out/"
+
+      - name: Upload MemKernel .ko Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: memkernel-${{ github.event.inputs.driver_name }}-ko
+          path: out/*.ko
+          
